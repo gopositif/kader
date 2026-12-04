@@ -648,7 +648,7 @@ html body main.max-w-7xl{padding-left:var(--gp-gutter-w)!important;padding-right
                             <i class="fas fa-arrow-right group-hover:translate-x-1.5 transition-transform"></i>
                         </button>
                     </form>
-                    <div class="text-center"><button type="button" class="underline text-[11px] font-bold text-slate-200 drop-shadow-[0_2px_4px_rgba(0,0,0,0.9)]" onclick="GPServer.dialog()">Alamat server</button></div>
+                    <div class="text-center gp-adm-only"><button type="button" class="underline text-[11px] font-bold text-slate-200 drop-shadow-[0_2px_4px_rgba(0,0,0,0.9)]" onclick="GPServer.dialog()">Alamat server</button></div>
                     <!-- PEMBARUAN: WEB SWITCHER 3 TOMBOL SEJAJAR & RESPONSIF -->
                         <div class="mt-6 pt-4 border-t border-white/15 space-y-2 animate-fade-in">
                             <p class="text-[10px] sm:text-[11px] font-extrabold text-slate-200 text-center uppercase tracking-wider drop-shadow-[0_2px_4px_rgba(0,0,0,0.9)]">
@@ -2608,7 +2608,7 @@ html body main.max-w-7xl{padding-left:var(--gp-gutter-w)!important;padding-right
         function k7KatOtomatis(tgl) {
             const b = tgl ? umurBulan({tglLahir: tgl}) : null; if (b === null) return '';
             const y = Math.floor(b / 12);
-            return b <= 60 ? 'Balita' : y >= 60 ? 'Lansia' : y >= 19 ? 'Usia Produktif' : y >= 10 ? 'Remaja' : '';
+            return b <= 60 ? 'Balita' : y >= 60 ? 'Lansia' : y >= 19 ? 'Usia Produktif' : y >= 10 ? 'Remaja' : 'Anak Sekolah';
         }
         function k7KatOpsi(m) {
             const L = K7_KAT.slice(); if (m.kategori && !L.some(x => x[0] === m.kategori)) L.push([m.kategori, m.kategori]);
@@ -2759,7 +2759,7 @@ html body main.max-w-7xl{padding-left:var(--gp-gutter-w)!important;padding-right
             if (n('gula') >= 200) r.push(['gula_tinggi', `Gula darah tinggi (${v.gula} mg/dL)`]);
             if (n('kolesterol') >= 200) r.push(['kolesterol_tinggi', `Kolesterol tinggi (${v.kolesterol} mg/dL)`]);
             if (n('asamUrat') > 7) r.push(['asam_urat_tinggi', `Asam urat tinggi (${v.asamUrat} mg/dL)`]);
-            if (n('hb') < (kat === 'Remaja' ? 12 : 11)) r.push(['hb_rendah', `Anemia (Hb ${v.hb} g/dL)`]);
+            if (n('hb') < (kat === 'Remaja' || kat === 'Anak Sekolah' ? 12 : 11)) r.push(['hb_rendah', `Anemia (Hb ${v.hb} g/dL)`]);
             if ((kat === 'Ibu Hamil' || kat === 'Ibu Menyusui') && n('lingkarLengan') < 23.5) r.push(['kek', `LILA ${v.lingkarLengan} cm (risiko KEK)`]);
             if (['T','2T','O'].includes(v.statusGizi)) r.push(['status_2t_o_b', `Status penimbangan ${v.statusGizi} (${({T:'BB turun',"2T":'BB tetap / tidak naik',O:'tidak ditimbang bulan lalu'})[v.statusGizi]})`]);
             if (kat === 'Balita') {
@@ -4030,7 +4030,7 @@ let PCFG = null;
 for (const _ck of [CFG_KEY, CFG_KEY_OLD]) { if (PCFG) break; try { const raw = JSON.parse(localStorage.getItem(_ck)); if (raw && typeof raw.d === 'string' && raw.h === hsh(raw.d)) PCFG = cfgValid(JSON.parse(raw.d)); } catch (e) {} }
 PCFG = PCFG ? cfgSync(PCFG) : cfgDefault();
 const cfgStore = () => { try { const d = JSON.stringify(PCFG); localStorage.setItem(CFG_KEY, JSON.stringify({d, h: hsh(d)})); } catch (e) {} };
-const pemFields = k => PCFG[k] ? PCFG[k].filter(f => f.on) : PCFG['Usia Produktif'].filter(f => f.on && PEM_BAKU.non.includes(f.id));   // K7: Anak Sekolah = set non-balita
+const pemFields = k => { if (k === 'Anak Sekolah') k = 'Remaja'; return PCFG[k] ? PCFG[k].filter(f => f.on) : PCFG['Usia Produktif'].filter(f => f.on && PEM_BAKU.non.includes(f.id)); };   // Anak Sekolah diperiksa seperti Remaja
 let pemMode = 'reguler', cfgIdx = -1;
 const PEM_LOG = [];
 
@@ -6590,6 +6590,44 @@ const GPQR = (function () {
     return {baca, kode, kodeDariGambar, dariGambar, mulaiKamera, pesan, _rs: rsPulih, _dek: dekodeMatriks};
 })();
 /* GP-QR:END */
+</script>
+<script id="gp-ui">
+/* GP-UI:BEGIN */
+/* Pembantu tampilan bersama (identik di 5 web): (1) tautan pengelola disembunyikan dari publik, (2) ikon mata di semua kolom sandi/PIN. */
+(function () {
+    'use strict';
+    if (window.__gpUi) return; window.__gpUi = true;
+    // (1) Tautan "Alamat server" dan "Penyiapan awal" hanya untuk pengelola: buka halaman dengan akhiran  #pengelola  (contoh: gopositif.github.io/admin/#pengelola)
+    const tandai = () => { try { document.documentElement.classList.toggle('gp-pengelola', /#(pengelola|pengaturan-server)/.test(location.hash)); } catch (e) {} };
+    tandai(); window.addEventListener('hashchange', tandai);
+    // (2) Ikon mata
+    const CSS = 'html:not(.gp-pengelola) .gp-adm-only{display:none!important}'
+        + '.gp-eye-wrap{position:relative}.gp-eye-btn{position:absolute;top:50%;right:6px;transform:translateY(-50%);width:30px;height:30px;display:flex;align-items:center;justify-content:center;border:0;background:transparent;cursor:pointer;border-radius:8px;padding:0;opacity:.75;color:inherit}'
+        + '.gp-eye-btn:hover,.gp-eye-btn:focus-visible{opacity:1;background:rgba(127,127,127,.18);outline:none}.gp-eye-btn svg{width:18px;height:18px;pointer-events:none}';
+    const st = document.createElement('style'); st.textContent = CSS; (document.head || document.documentElement).appendChild(st);
+    const ON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8S1 12 1 12z"/><circle cx="12" cy="12" r="3"/></svg>';
+    const OFF = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>';
+    function pasang(inp) {
+        if (!inp || inp.dataset.gpEye || inp.type !== 'password') return;
+        const nx = inp.nextElementSibling;
+        if (nx && nx.tagName === 'BUTTON') { inp.dataset.gpEye = 'ada'; return; }        // sudah punya tombol mata sendiri
+        inp.dataset.gpEye = '1';
+        const cs = getComputedStyle(inp), blok = cs.display === 'block' || cs.width === '100%' || /w-full/.test(inp.className);
+        const w = document.createElement('span'); w.className = 'gp-eye-wrap'; w.style.display = blok ? 'block' : 'inline-block';
+        if (!blok && cs.width) w.style.width = cs.width;
+        inp.parentNode.insertBefore(w, inp); w.appendChild(inp);
+        const pr = parseFloat(cs.paddingRight) || 0; if (pr < 40) inp.style.paddingRight = '40px';
+        const b = document.createElement('button'); b.type = 'button'; b.className = 'gp-eye-btn'; b.setAttribute('aria-label', 'Tampilkan atau sembunyikan sandi'); b.title = 'Tampilkan/sembunyikan'; b.tabIndex = 0; b.innerHTML = ON;
+        try { b.style.color = cs.color; } catch (e) {}
+        b.addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); const lihat = inp.type === 'password'; inp.type = lihat ? 'text' : 'password'; b.innerHTML = lihat ? OFF : ON; try { inp.focus(); } catch (x) {} });
+        w.appendChild(b);
+    }
+    function pindai(akar) { try { (akar || document).querySelectorAll('input[type="password"]').forEach(pasang); } catch (e) {} }
+    let tm = null; const tunda = () => { if (tm) return; tm = setTimeout(() => { tm = null; pindai(); }, 80); };
+    function mulai() { pindai(); try { new MutationObserver(tunda).observe(document.body, { childList: true, subtree: true }); } catch (e) {} }
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', mulai); else mulai();
+})();
+/* GP-UI:END */
 </script>
 </body>
 </html>
