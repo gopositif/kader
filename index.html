@@ -5886,7 +5886,7 @@ async function foGantiPilih(inp) {
 let FO_KIRIM = false;
 async function foKirim(senyap) {
     if (FO_KIRIM) { if (senyap !== true) showToast('Pengiriman foto sedang berjalan.', 'info'); return; }
-    const q = foList().filter(r => r.status === 'antre' || r.status === 'gagal');
+    const q = foList().filter(r => (r.status === 'antre' || r.status === 'gagal') && FO_BLOB[r.id]);   // hanya foto yang gambarnya ada di perangkat ini
     if (!q.length) { if (senyap !== true) showToast('Tidak ada foto dalam antrean.', 'info'); return; }
     if (!(window.GPFoto && typeof GPFoto.uploadFoto === 'function' && (!GPFoto.siap || GPFoto.siap()))) { if (senyap !== true) showToast(q.length + ' foto menunggu. Server belum tersambung (masuk dan pastikan ada internet).', 'info'); return; }
     FO_KIRIM = true; let ok = 0, salah = '';
@@ -6589,6 +6589,118 @@ const GPQR = (function () {
     return {baca, kode, kodeDariGambar, dariGambar, mulaiKamera, pesan, _rs: rsPulih, _dek: dekodeMatriks};
 })();
 /* GP-QR:END */
+</script>
+<script id="gp-sync-absen">
+/* GP-SYNC-ABSEN:BEGIN
+   Perbaikan sinkron Kader (6 Des 2026):
+   1) Absen HARI INI ikut dikirim ke server lewat kunci 'kehadiran' (sebelumnya hanya tersimpan di perangkat, baru diarsipkan besok).
+   2) Absen dari HP lain muncul di tabel absen; hasil pemeriksaan hari ini dari HP lain memperbarui form (tidak tampil kosong lagi).
+   3) Bila server MENOLAK data (mis. posyandu di luar akun), kader diberi tahu — tidak diam-diam hilang. */
+(function () {
+    'use strict';
+    if (!(window.GPData && GPData.sync)) return;
+    const KEY = 'kehadiran';
+    const BADGE = {1: 'bg-amber-100 text-amber-800 border-amber-300', 2: 'bg-orange-100 text-orange-800 border-orange-300', 3: 'bg-emerald-100 text-emerald-800 border-emerald-300'};
+    const rank = s => /selesai/i.test(s || '') ? 3 : /edit/i.test(s || '') ? 2 : 1;
+    const nyata = a => a && typeof a === 'object' && a.barcode && !/^KRT-/i.test(String(a.barcode));
+    const aktif = () => !!(window.GPServer && GPServer.aktif());
+    const _dp = dbPersist;
+    let sedangTerap = false;
+
+    // ---- 1) lokal -> server ----
+    function keServer() {
+        if (!aktif() || sedangTerap) return;
+        let L = GPData.get(KEY, []); L = Array.isArray(L) ? L : [];
+        const idx = new Map(); L.forEach((r, i) => { if (r && r.id) idx.set(r.id, i); });
+        let ubah = false;
+        todayAttendanceList.forEach(a => {
+            if (!nyata(a)) return;
+            const tgl = a.tanggal || todayStr, id = tgl + '|' + a.barcode;
+            const isi = {kkName: a.kkName || '', wilayah: a.wilayah || '', waktu: a.waktu || '', status: a.status || 'Hadir',
+                posyandu: a.posyandu || (familyDataMock[a.barcode] || {}).posyandu || ''};
+            if (idx.has(id)) {
+                const lama = L[idx.get(id)];
+                if (Object.keys(isi).some(k => (lama[k] || '') !== isi[k])) { L[idx.get(id)] = Object.assign({}, lama, isi); ubah = true; }
+            } else {
+                L.unshift(Object.assign({id, tgl, kk: a.barcode, oleh: typeof currentKaderNama === 'string' ? currentKaderNama : ''}, isi)); ubah = true;
+            }
+        });
+        if (ubah) GPData.set(KEY, L);
+    }
+    dbPersist = function () { _dp(); try { keServer(); } catch (e) { console.error(e); } };
+
+    // ---- 2a) server -> tabel absen hari ini ----
+    function dariServer() {
+        if (!aktif()) return;
+        const L = GPData.get(KEY, []); if (!Array.isArray(L)) return;
+        let ubah = false;
+        L.forEach(r => {
+            if (!r || r.tgl !== todayStr || !r.kk) return;
+            const a = todayAttendanceList.find(x => x.barcode === r.kk);
+            if (!a) {
+                todayAttendanceList.push({no: 0, tanggal: r.tgl, waktu: r.waktu || '', kkName: r.kkName || r.kk, barcode: r.kk, wilayah: r.wilayah || '',
+                    status: r.status || 'Hadir', statusBadge: BADGE[rank(r.status)], isEdited: false, posyandu: r.posyandu || ''});
+                ubah = true;
+            } else if (rank(a.status) === 1 && rank(r.status) > 1) { a.status = r.status; a.statusBadge = BADGE[rank(r.status)]; ubah = true; }
+        });
+        if (!ubah) return;
+        todayAttendanceList.sort((x, y) => String(y.waktu || '').localeCompare(String(x.waktu || '')));
+        todayAttendanceList.forEach((a, i) => { a.no = todayAttendanceList.length - i; });
+        sedangTerap = true; try { _dp(); } finally { sedangTerap = false; }
+        try { renderTabelAbsenHariIni(); } catch (e) {}
+    }
+    GPData.watch(KEY, () => { try { dariServer(); } catch (e) { console.error(e); } });
+
+    // ---- 2b) hasil pemeriksaan (rutin DAN khusus) dari HP lain / akun lain -> form, termasuk hasil EDIT ----
+    const dicoba = new Set();
+    const sama = (x, y) => JSON.stringify(x || {}) === JSON.stringify(y || {});
+    function selaraskan() {
+        if (typeof k7Bangun !== 'function') return;
+        const daftar = kjList().filter(r => r && r.tgl === todayStr && r.hasil && r.kk)
+            .sort((x, y) => String(x.waktu || '').localeCompare(String(y.waktu || '')));      // yang terbaru diterapkan terakhir
+        let bangun = false, khusus = false;
+        daftar.forEach(r => {
+            const f = familyDataMock[String(r.kk).toUpperCase()]; if (!f) return;
+            const m = (f.anggota || []).find(x => kjMilik(r, x)); if (!m) return;
+            const tanda = r.id + '#' + (r.waktu || '');
+            if (r.jenis === 'khusus') {
+                const sk = kidx(String(r.kk).toUpperCase(), m.id);
+                if (!SESI.some(s => s.key === sk)) { SESI.push({key: sk, kode: String(r.kk).toUpperCase(), id: m.id}); khusus = true; }
+                if (m.kh && m.kh.tglPem === todayStr && sama(m.kh.hasil, r.hasil)) return;
+                if (dicoba.has(tanda)) return; dicoba.add(tanda);
+                const h = JSON.parse(JSON.stringify(r.hasil)), fl = pemFlags(m.kategori, h).map(x => x[1]);
+                m.kh = {hasil: h, catatanInput: r.catatan || '', st: r.st || 'selesai', flags: fl, detail: k7Ringkas(h),
+                    catatan: r.catatan || (fl.length ? fl.join('. ') + '. Disarankan konsultasi lanjutan.' : 'Kondisi baik, lanjutkan pemantauan rutin.'), tglPem: todayStr};
+                khusus = true;
+            } else if (r.jenis === 'rutin') {
+                if (m.tglPem === todayStr && sama(m.hasil, r.hasil)) return;
+                if (dicoba.has(tanda)) return; dicoba.add(tanda);
+                delete m.tglPem; bangun = true;       // k7Bangun memulihkan form dari catatan terbaru di server
+            }
+        });
+        try {
+            if (bangun) k7Bangun(); else if (khusus) dbPersist();
+            if (bangun || khusus) { renderPemeriksaanCards(); renderTabelAbsenHariIni(); updateKonfirmasiButtonUI(); renderSesi(); }
+        } catch (e) { console.error(e); }
+    }
+    GPData.watch('kunjungan', () => { setTimeout(() => { try { selaraskan(); } catch (e) { console.error(e); } }, 350); });
+
+    // ---- 3) penolakan server tidak boleh diam ----
+    let nTolak = (GPData.sync.ditolak() || []).length;
+    GPData.sync.on('status', s => {
+        const n = (s && s.ditolak) || 0;
+        if (n > nTolak) {
+            const L = GPData.sync.ditolak() || [], x = L[L.length - 1] || {};
+            try { showToast('PERHATIAN: server menolak data ' + (x.k || '') + ' (' + (x.alasan || 'tanpa alasan') + '). Data ini TIDAK masuk ke Sheet. Hubungi Admin.', 'error'); } catch (e) {}
+        }
+        nTolak = n;
+        if (s && s.state === 'sinkron') { try { dariServer(); } catch (e) {} }
+    });
+
+    // saat halaman dibuka / selesai masuk: gabungkan yang sudah ada, lalu kirim absen lokal yang belum pernah terkirim
+    setTimeout(() => { try { dariServer(); keServer(); selaraskan(); } catch (e) { console.error(e); } }, 1500);
+})();
+/* GP-SYNC-ABSEN:END */
 </script>
 <script id="gp-ui">
 /* GP-UI:BEGIN */
