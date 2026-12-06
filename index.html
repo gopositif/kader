@@ -4016,7 +4016,7 @@ function pyMigrasiSemua(D) {
 // posyandu kunjungan hari ini: pilihan kader > data warga > posyandu pertama
 function pyHari(kk) {
     const e = todayAttendanceList.find(x => x.barcode === kk);
-    return PY_HARI[kk] || (e && e.posyandu) || (familyDataMock[kk] || {}).posyandu || pyList()[0];
+    return PY_HARI[kk] || (e && e.posyandu) || (familyDataMock[kk] || {}).posyandu || currentPosyanduBertugas || pyList()[0];   // PERBAIKAN: cadangan = posyandu bertugas akun (bukan posyandu pertama di daftar, yang ditolak server bila di luar akun)
 }
 // konten Beranda dibaca dari Admin (GPData 'konten'); jika belum ada, memakai data awal Kader
 const KONTEN_MAP = {peng: 'pengumuman', info: 'infoKader', jadwal: 'jadwalRutin', acara: 'jadwalKhusus'};
@@ -5550,7 +5550,7 @@ const _psaK4 = prosesSimulasiAbsen;
 prosesSimulasiAbsen = function (b) {
     _psaK4(b);
     const e = todayAttendanceList.find(x => x.barcode === b);
-    if (e && !e.posyandu) { e.posyandu = (familyDataMock[b] || {}).posyandu || pyList()[0]; dbPersist(); }
+    if (e && !e.posyandu) { e.posyandu = (familyDataMock[b] || {}).posyandu || currentPosyanduBertugas || pyList()[0]; dbPersist(); }
 };
 
 // antarmuka kelola posyandu
@@ -6617,7 +6617,7 @@ const GPQR = (function () {
             if (!nyata(a)) return;
             const tgl = a.tanggal || todayStr, id = tgl + '|' + a.barcode;
             const isi = {kkName: a.kkName || '', wilayah: a.wilayah || '', waktu: a.waktu || '', status: a.status || 'Hadir',
-                posyandu: a.posyandu || (familyDataMock[a.barcode] || {}).posyandu || ''};
+                posyandu: a.posyandu || (familyDataMock[a.barcode] || {}).posyandu || currentPosyanduBertugas || ''};
             if (idx.has(id)) {
                 const lama = L[idx.get(id)];
                 if (Object.keys(isi).some(k => (lama[k] || '') !== isi[k])) { L[idx.get(id)] = Object.assign({}, lama, isi); ubah = true; }
@@ -6701,6 +6701,99 @@ const GPQR = (function () {
     setTimeout(() => { try { dariServer(); keServer(); selaraskan(); } catch (e) { console.error(e); } }, 1500);
 })();
 /* GP-SYNC-ABSEN:END */
+</script>
+<script id="gp-sync-perbaikan">
+/* GP-SYNC-PERBAIKAN:BEGIN (6 Des 2026, lanjutan)
+   1) Server menolak data bila posyandu catatan di luar posyandu akun. Sebelumnya catatan memakai posyandu PERTAMA di daftar bila data warga
+      tidak punya posyandu, sehingga ditolak diam-diam: tampil normal di HP itu, tidak pernah sampai ke Sheet / HP lain. Kini memakai posyandu
+      bertugas, dan catatan lama yang ditolak dibetulkan lalu dikirim ulang otomatis.
+   2) Tabel Absen kini bisa menampilkan tanggal sebelumnya (dibaca dari 'kehadiran'); sebelumnya hanya daftar hari ini.
+   3) Peringatan merah bila server menolak data atau penyimpanan perangkat penuh (sebelumnya pil tetap hijau "Tersinkron"). */
+(function () {
+    'use strict';
+    if (!(window.GPData && GPData.sync)) return;
+    const norm = t => String(t || '').trim().toUpperCase().replace(/\s+/g, ' ');
+    const BADGE = {1: 'bg-amber-100 text-amber-800 border-amber-300', 2: 'bg-orange-100 text-orange-800 border-orange-300', 3: 'bg-emerald-100 text-emerald-800 border-emerald-300'};
+    const rank = s => /selesai/i.test(s || '') ? 3 : /edit/i.test(s || '') ? 2 : 1;
+    const aktif = () => !!(window.GPServer && GPServer.aktif() && GPServer.sudahMasuk());
+    const KACK = 'gp_tolak_ack';
+    const ack = () => { try { return +localStorage.getItem(KACK) || 0; } catch (e) { return 0; } };
+    const setAck = () => { try { localStorage.setItem(KACK, String(Date.now())); } catch (e) {} };
+
+    // ---- 3a) penyimpanan perangkat penuh: jangan diam ----
+    let tPenuh = 0;
+    try {
+        const _si = Storage.prototype.setItem;
+        Storage.prototype.setItem = function (k, v) {
+            try { return _si.call(this, k, v); }
+            catch (e) { if (Date.now() - tPenuh > 20000) { tPenuh = Date.now(); try { showToast('PENYIMPANAN PERANGKAT PENUH: data terbaru TIDAK tersimpan di HP ini. Hubungi Admin / kosongkan data situs lain.', 'error'); } catch (x) {} } throw e; }
+        };
+    } catch (e) {}
+
+    // ---- 1) betulkan posyandu catatan yang di luar posyandu akun, lalu kirim ulang ----
+    function lingkup() { const a = GPServer.akun(); return a && Array.isArray(a.posyandu) ? a.posyandu.map(norm).filter(Boolean) : []; }
+    function perbaikiPosyandu() {
+        if (!aktif()) return 0;
+        const sc = lingkup(), duty = currentPosyanduBertugas;
+        if (!sc.length || !duty || sc.indexOf(norm(duty)) < 0) return 0;
+        const luar = p => p && sc.indexOf(norm(p)) < 0;
+        const tolak = new Set((GPData.sync.ditolak() || []).map(x => x.k + '|' + x.id));
+        let total = 0;
+        todayAttendanceList.forEach(a => { if (luar(a.posyandu)) { a.posyandu = duty; total++; } });
+        Object.keys(PY_HARI).forEach(k => { if (luar(PY_HARI[k])) { PY_HARI[k] = duty; total++; } });
+        ['kehadiran', 'kunjungan', 'foto'].forEach(k => {
+            const L = GPData.get(k, []); if (!Array.isArray(L)) return; let n = 0;
+            L.forEach(r => { if (r && typeof r === 'object' && luar(r.posyandu) && (r.tgl === todayStr || tolak.has(k + '|' + r.id))) { r.posyandu = duty; n++; } });
+            if (n) { GPData.set(k, L); total += n; }
+        });
+        if (total) { try { dbPersist(); } catch (e) {} setAck(); }
+        return total;
+    }
+
+    // ---- 2) tabel absen untuk tanggal sebelumnya ----
+    function riwayatAbsen(tgl) {
+        const L = GPData.get('kehadiran', []);
+        return (Array.isArray(L) ? L : []).filter(r => r && r.kk && r.tgl === tgl)
+            .sort((x, y) => String(y.waktu || '').localeCompare(String(x.waktu || '')))
+            .map((r, i) => ({no: i + 1, tanggal: r.tgl, waktu: r.waktu || '', kkName: String(r.kkName || r.kk), barcode: String(r.kk), wilayah: String(r.wilayah || ''), status: r.status || 'Hadir', statusBadge: BADGE[rank(r.status)], posyandu: r.posyandu || '', isEdited: false}));
+    }
+    const _rt = renderTabelAbsenHariIni;
+    renderTabelAbsenHariIni = function () {
+        const el = document.getElementById('filter-absen-date'), tgl = (el && el.value) || todayStr;
+        if (tgl === todayStr) return _rt();
+        const hariIni = todayAttendanceList.slice();
+        todayAttendanceList.splice(0, todayAttendanceList.length, ...riwayatAbsen(tgl));
+        try { _rt(); } finally { todayAttendanceList.splice(0, todayAttendanceList.length, ...hariIni); }
+        document.querySelectorAll('#tbody-absen-today button[onclick^="bukaPemeriksaanByBarcode"]').forEach(b => { const td = b.closest('td'); if (td) td.textContent = '-'; });
+    };
+    GPData.watch('kehadiran', () => { try { const el = document.getElementById('filter-absen-date'); if (el && el.value && el.value !== todayStr) renderTabelAbsenHariIni(); } catch (e) {} });
+
+    // ---- 3b) bilah peringatan penolakan server ----
+    let bar = null;
+    function gambarBar() {
+        const baru = (GPData.sync.ditolak() || []).filter(x => Date.parse(x.waktu) > ack());
+        if (!baru.length) { if (bar) bar.style.display = 'none'; return; }
+        if (!bar) {
+            bar = document.createElement('div'); bar.id = 'gp-tolak-bar'; bar.className = 'no-print';
+            bar.style.cssText = 'position:fixed;left:8px;right:8px;bottom:44px;z-index:2147483000;background:#b91c1c;color:#fff;font:600 12px/1.35 system-ui,sans-serif;border-radius:10px;padding:8px 10px;box-shadow:0 4px 14px rgba(0,0,0,.35);display:flex;gap:8px;align-items:center;max-width:560px';
+            bar.innerHTML = '<span id="gp-tolak-teks" style="flex:1"></span><button type="button" id="gp-tolak-x" style="border:0;border-radius:6px;padding:4px 8px;background:#fff;color:#7f1d1d;font-weight:800;cursor:pointer">Tutup</button>';
+            document.body.appendChild(bar); bar.querySelector('#gp-tolak-x').onclick = () => { setAck(); gambarBar(); };
+        }
+        const x = baru[baru.length - 1];
+        bar.querySelector('#gp-tolak-teks').textContent = 'PERHATIAN: ' + baru.length + ' data (' + (x.k || '') + ') ditolak server: ' + (x.alasan || 'tanpa alasan') + '. Data ini hanya ada di HP ini, belum masuk Sheet. Hubungi Admin.';
+        bar.style.display = 'flex';
+    }
+    let nTolak = (GPData.sync.ditolak() || []).length;
+    GPData.sync.on('status', s => {
+        const n = (s && s.ditolak) || 0;
+        if (n > nTolak) { try { if (perbaikiPosyandu()) setTimeout(() => { try { GPData.sync.sekarang(); } catch (e) {} }, 300); } catch (e) { console.error(e); } }
+        nTolak = n;
+        if (s && s.state === 'sinkron' && aktif()) { try { if (perbaikiPosyandu()) setTimeout(() => { try { GPData.sync.sekarang(); } catch (e) {} }, 300); } catch (e) { console.error(e); } }
+        try { gambarBar(); } catch (e) {}
+    });
+    setTimeout(() => { try { if (perbaikiPosyandu()) GPData.sync.sekarang(); gambarBar(); } catch (e) { console.error(e); } }, 2500);
+})();
+/* GP-SYNC-PERBAIKAN:END */
 </script>
 <script id="gp-ui">
 /* GP-UI:BEGIN */
