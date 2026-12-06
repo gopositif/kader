@@ -1054,7 +1054,7 @@ html body main.max-w-7xl{padding-left:var(--gp-gutter-w)!important;padding-right
                                 </label>
                                 <div class="relative w-full">
                                     <i class="fa-solid fa-magnifying-glass absolute left-3 top-2.5 text-olive-green text-xs"></i>
-                                    <input type="text" id="search-absen-today" onkeyup="filterTabelAbsenHariIni()" placeholder="Cari kepala keluarga, kode kartu, atau dusun..." class="w-full pl-9 pr-3 py-2 bg-base-cream rounded-xl border border-olive-green/25 text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-olive-green/40 shadow-sm transition-all text-deep-green">
+                                    <input type="text" id="search-absen-today" onkeyup="filterTabelAbsenHariIni()" placeholder="Cari nama anggota (ayah/ibu/anak), kepala keluarga, kode kartu, atau dusun..." class="w-full pl-9 pr-3 py-2 bg-base-cream rounded-xl border border-olive-green/25 text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-olive-green/40 shadow-sm transition-all text-deep-green">
                                 </div>
                             </div>
 
@@ -1125,7 +1125,7 @@ html body main.max-w-7xl{padding-left:var(--gp-gutter-w)!important;padding-right
                             </button>
                             <button onclick="switchPemeriksaanSearchMethod('manual')" id="btn-pem-search-manual" class="py-2 px-1 rounded-lg text-[11px] font-extrabold text-earth-brown hover:bg-soft-green flex items-center justify-center space-x-1 transition-all cursor-pointer">
                                 <i class="fa-solid fa-keyboard"></i>
-                                <span>3. Manual</span>
+                                <span>3. Kode / Nama</span>
                             </button>
                         </div>
 
@@ -1176,6 +1176,19 @@ html body main.max-w-7xl{padding-left:var(--gp-gutter-w)!important;padding-right
                                 <i class="fa-solid fa-magnifying-glass text-sun-yellow"></i>
                                 <span>Cari & Buka Data Keluarga</span>
                             </button>
+                            <div class="pt-3 mt-1 border-t border-olive-green/20 space-y-1.5">
+                                <label for="input-pemeriksaan-nama" class="block text-xs font-extrabold text-deep-green">Atau Cari Nama Sasaran:</label>
+                                <div class="relative">
+                                    <i class="fa-solid fa-user absolute left-3 top-3 text-olive-green text-xs"></i>
+                                    <input type="text" id="input-pemeriksaan-nama" maxlength="60" autocomplete="off" placeholder="Nama siapa saja di kartu (ayah, ibu, anak)" onkeydown="if(event.key==='Enter'){event.preventDefault();cariNamaPemeriksaan();}" class="w-full pl-9 pr-3 py-2.5 bg-white rounded-xl border border-olive-green/30 text-xs font-extrabold focus:outline-none focus:ring-2 focus:ring-olive-green/50 shadow-xs text-deep-green">
+                                </div>
+                                <button type="button" onclick="cariNamaPemeriksaan()" class="w-full btn-primary py-2.5 text-xs font-bold flex items-center justify-center space-x-2 shadow-xs cursor-pointer">
+                                    <i class="fa-solid fa-magnifying-glass text-sun-yellow"></i>
+                                    <span>Cari Nama</span>
+                                </button>
+                                <p class="text-[10px] text-earth-brown font-medium">Hasilnya satu kartu keluarga, walau yang diketik bukan kepala keluarga.</p>
+                                <div id="pem-nama-hasil" class="space-y-1.5 max-h-72 overflow-y-auto"></div>
+                            </div>
                         </div>
 
                         <div class="p-3 rounded-xl bg-soft-green/50 border border-olive-green/20 text-[11px] text-earth-brown space-y-1">
@@ -6765,18 +6778,36 @@ const GPQR = (function () {
         });
     }
     const _rt = renderTabelAbsenHariIni;
+    const nq = t => String(t || '').toLowerCase().replace(/\s+/g, ' ').trim();
+    const anggotaDari = kk => { const f = familyDataMock[kk]; return f && Array.isArray(f.anggota) ? f.anggota : []; };
+    const cocokAbsen = (it, q) => !q || nq(it.kkName).includes(q) || nq(it.barcode).includes(q) || nq(it.wilayah).includes(q) || anggotaDari(it.barcode).some(m => nq(m.nama).includes(q));
+    // PERBAIKAN: satu kartu keluarga = beberapa orang (ayah, ibu, anak). Semua anggota ditampilkan di bawah kepala keluarga, bisa dicari lewat namanya, dan bisa diklik untuk Lihat Hasil.
+    function tambahAnggota(tgl, q) {
+        const rec = kjList().filter(r => r && r.tgl === tgl);
+        document.querySelectorAll('#tbody-absen-today tr').forEach(tr => {
+            const mono = tr.querySelector('.font-mono'); if (!mono || mono.parentElement.querySelector('[data-gp-anggota]')) return;
+            const kk = String(mono.textContent || '').replace(/^\s*Kartu\s+/i, '').trim(), ang = anggotaDari(kk); if (!ang.length) return;
+            const chips = ang.map(m => {
+                const sudah = rec.some(r => r.kk === kk && kjMilik(r, m)), cocok = !!q && nq(m.nama).includes(q);
+                return `<button type="button" data-kk="${esc(kk)}" data-m="${esc(m.id)}" onclick="kjLihatHasil(this.dataset.kk,this.dataset.m)" title="Lihat hasil pemeriksaan ${esc(m.nama)}" class="max-w-full inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md border text-[10px] leading-tight text-left cursor-pointer ${cocok ? 'bg-soft-yellow border-sun-yellow ring-1 ring-sun-yellow' : 'bg-soft-green/70 border-olive-green/25 hover:bg-soft-green'}"><span class="font-extrabold text-deep-green truncate">${esc(m.nama)}</span>${m.hubungan ? `<span class="text-earth-brown">(${esc(m.hubungan)})</span>` : ''}<span class="text-earth-brown font-medium">· ${esc(m.kategori || '-')}</span>${sudah ? '<i class="fa-solid fa-circle-check text-olive-green" title="Sudah diperiksa pada tanggal ini"></i>' : ''}</button>`;
+            }).join('');
+            mono.insertAdjacentHTML('afterend', `<div data-gp-anggota class="mt-1.5 flex flex-wrap gap-1 max-w-[22rem]">${chips}</div>`);
+        });
+    }
     renderTabelAbsenHariIni = function () {
         const el = document.getElementById('filter-absen-date'), tgl = (el && el.value) || todayStr;
-        if (tgl === todayStr) { _rt(); tambahLihat(); return; }
-        const hariIni = todayAttendanceList.slice();
-        todayAttendanceList.splice(0, todayAttendanceList.length, ...riwayatAbsen(tgl));
-        try { _rt(); } finally { todayAttendanceList.splice(0, todayAttendanceList.length, ...hariIni); }
-        // PERBAIKAN: tanggal sebelum hari ini tidak boleh membuka form "hari ini"; diganti "Lihat Hasil" (hanya baca, dari sana ada tombol Edit; lihat gp-hasil-pemeriksaan)
-        document.querySelectorAll('#tbody-absen-today button[onclick^="bukaPemeriksaanByBarcode"]').forEach(b => {
+        const si = document.getElementById('search-absen-today'), asli = si ? si.value : '', q = nq(asli);
+        const hariIni = todayAttendanceList.slice(), sumber = tgl === todayStr ? hariIni : riwayatAbsen(tgl);
+        todayAttendanceList.splice(0, todayAttendanceList.length, ...sumber.filter(it => cocokAbsen(it, q)));
+        if (si) si.value = '';   // penyaringan nama anggota dilakukan di sini; tabel asli tidak menyaring lagi
+        try { _rt(); } finally { todayAttendanceList.splice(0, todayAttendanceList.length, ...hariIni); if (si) si.value = asli; }
+        if (tgl === todayStr) tambahLihat();
+        else document.querySelectorAll('#tbody-absen-today button[onclick^="bukaPemeriksaanByBarcode"]').forEach(b => {   // tanggal lampau tidak boleh membuka form "hari ini"
             const td = b.closest('td'); if (!td) return;
             const k = /'([^']*)'/.exec(b.getAttribute('onclick') || '');
             td.innerHTML = k ? btnLihat(k[1]) : '-';
         });
+        tambahAnggota(tgl, q);
     };
     GPData.watch('kehadiran', () => { try { const el = document.getElementById('filter-absen-date'); if (el && el.value && el.value !== todayStr) renderTabelAbsenHariIni(); } catch (e) {} });
 
@@ -6865,12 +6896,13 @@ const GPQR = (function () {
         const khusus = rec.jenis === 'khusus', hariIni = rec.tgl === todayStr;
         const tglInfo = `<span class="px-2 py-0.5 rounded-full text-[10px] font-black bg-deep-green text-white"><i class="fa-regular fa-calendar mr-1"></i>${hariIni ? 'Hari ini' : esc(kjTglIndo(rec.tgl))}</span>`;
         const st = rec.st === 'diubah' ? 'Selesai (diperbarui)' : rec.st === 'selesai' ? 'Selesai' : 'Tercatat';
+        const mm = milikAnggota(rec), hub = mm && mm.hubungan ? `<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-white text-earth-brown border border-olive-green/25">${esc(mm.hubungan)}</span>` : '';
         const grid = items.length ? items.map(([l, v]) => `<div class="bg-white rounded-lg border border-olive-green/15 px-2.5 py-1.5"><div class="text-[10px] text-earth-brown font-bold">${esc(l)}</div><div class="${v.skip ? 'italic text-earth-brown' : 'text-deep-green'} font-extrabold break-words">${esc(v.t)}</div></div>`).join('')
             : '<p class="col-span-full text-earth-brown italic">Tidak ada nilai ukur yang terisi.</p>';
         const edit = rec.editKe ? `<div class="text-[10px] text-amber-800 font-bold bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5"><i class="fa-solid fa-pen-to-square mr-1"></i>Diedit ${esc(rec.editKe)}x. Terakhir oleh ${esc(rec.editOleh || rec.editAkun || '-')}${rec.editWaktu ? ', ' + esc(fmtWaktu(rec.editWaktu)) : ''}${rec.alasanEdit ? '. Alasan: ' + esc(rec.alasanEdit) : ''}</div>` : '';
         const tombol = `<button type="button" data-kj-edit="${esc(rec.id)}" class="px-3 py-1.5 bg-sun-yellow/90 hover:bg-sun-yellow text-deep-green rounded-lg text-[11px] font-extrabold cursor-pointer shadow-xs"><i class="fa-solid fa-pen-to-square mr-1"></i>Edit hasil ini</button>`;
-        return `<div class="rounded-xl border border-olive-green/25 bg-soft-green/40 p-3 space-y-2">
-            <div class="flex flex-wrap items-center gap-1.5">${tglInfo}<span class="font-extrabold text-deep-green text-sm">${esc(rec.nama)}</span>
+        return `<div data-anggota="${esc(rec.anggotaId || '')}" class="rounded-xl border border-olive-green/25 bg-soft-green/40 p-3 space-y-2">
+            <div class="flex flex-wrap items-center gap-1.5">${tglInfo}<span class="font-extrabold text-deep-green text-sm">${esc(rec.nama)}</span>${hub}
                 <span class="px-2 py-0.5 rounded-full text-[10px] font-black bg-soft-green text-deep-green border border-olive-green/30">${esc(rec.kategori || '')}</span>
                 <span class="px-2 py-0.5 rounded-full text-[10px] font-black ${khusus ? 'bg-soft-yellow text-earth-brown border border-sun-yellow/50' : 'bg-white text-deep-green border border-olive-green/30'}">${khusus ? 'Khusus: ' + esc(rec.acara || 'Sesi khusus') : 'Rutin'}</span>
                 <span class="text-[10px] text-earth-brown font-bold">${esc(st)}</span></div>
@@ -6891,13 +6923,22 @@ const GPQR = (function () {
         });
         return Array.from(peta.values()).sort((a, b) => (a.jenis === b.jenis ? 0 : a.jenis === 'rutin' ? -1 : 1) || String(a.nama).localeCompare(String(b.nama)));
     }
-    function lihat(kk) {
-        kjCtx = {kk};
-        const L = terakhir(kk), el = jendela();
-        document.getElementById('kj-hasil-sub').textContent = namaKK(kk) + ' · Kartu ' + kk + ' · pemeriksaan terakhir tiap anggota';
-        document.getElementById('kj-hasil-isi').innerHTML = L.length ? L.map(kartu).join('')
-            : '<div class="p-6 text-center text-earth-brown"><i class="fa-regular fa-folder-open text-2xl mb-2 block"></i><p class="font-bold">Belum ada hasil pemeriksaan tercatat untuk keluarga ini.</p><p class="text-[11px] mt-1">Pemeriksaan belum pernah diinput, atau datanya belum sampai ke perangkat ini. Coba "Sinkronkan sekarang" pada pil di kiri bawah.</p></div>';
+    function kartuKosong(m) {
+        return `<div data-anggota="${esc(m.id)}" class="rounded-xl border border-dashed border-olive-green/40 bg-white/60 p-3"><div class="flex flex-wrap items-center gap-1.5"><span class="font-extrabold text-deep-green text-sm">${esc(m.nama)}</span>${m.hubungan ? `<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-white text-earth-brown border border-olive-green/25">${esc(m.hubungan)}</span>` : ''}<span class="px-2 py-0.5 rounded-full text-[10px] font-black bg-soft-green text-deep-green border border-olive-green/30">${esc(m.kategori || '-')}</span><span class="text-[10px] text-earth-brown">${esc(m.usia || '')}</span></div><p class="mt-1.5 text-[11px] text-earth-brown italic"><i class="fa-regular fa-clipboard mr-1"></i>Belum ada hasil pemeriksaan tercatat.</p></div>`;
+    }
+    function lihat(kk, fokus) {
+        kjCtx = {kk, fokus: fokus || ''};
+        const rek = terakhir(kk), f = familyDataMock[kk], ang = (f && Array.isArray(f.anggota)) ? f.anggota : [], el = jendela(), pakai = new Set(), bagian = [];
+        ang.forEach(m => {   // semua anggota kartu, urut seperti di Karta; yang belum pernah diperiksa tetap tampil
+            const milik = rek.filter(r => kjMilik(r, m));
+            if (milik.length) milik.forEach(r => { pakai.add(r); bagian.push(kartu(r)); }); else bagian.push(kartuKosong(m));
+        });
+        rek.filter(r => !pakai.has(r)).forEach(r => bagian.push(kartu(r)));   // rekaman orang yang sudah tidak ada di daftar anggota (diarsipkan / diganti nama)
+        document.getElementById('kj-hasil-sub').textContent = namaKK(kk) + ' · Kartu ' + kk + ' · ' + (ang.length ? ang.length + ' anggota · ' : '') + 'pemeriksaan terakhir tiap anggota';
+        document.getElementById('kj-hasil-isi').innerHTML = bagian.length ? bagian.join('')
+            : '<div class="p-6 text-center text-earth-brown"><i class="fa-regular fa-folder-open text-2xl mb-2 block"></i><p class="font-bold">Belum ada data anggota atau hasil pemeriksaan untuk kartu ini.</p><p class="text-[11px] mt-1">Coba "Sinkronkan sekarang" pada pil di kiri bawah.</p></div>';
         el.classList.remove('hidden');
+        if (fokus) { const t = Array.from(el.querySelectorAll('[data-anggota]')).find(x => x.getAttribute('data-anggota') === String(fokus)); if (t) { t.classList.add('ring-2', 'ring-sun-yellow'); try { t.scrollIntoView({block: 'center'}); } catch (e) {} } }
     }
 
     // ---------- edit hasil tanggal lampau (memakai formulir pemeriksaan yang sama) ----------
@@ -6907,6 +6948,7 @@ const GPQR = (function () {
         const m = pseudo(rec), fields = pemFields(rec.kategori), h = Object.assign({}, rec.hasil || {}), sks = h._skip || {}, cls = 'w-full p-2.5 bg-white rounded-xl border border-olive-green/20 text-deep-green';
         Object.keys(h).forEach(k => { if (h[k] === '-') delete h[k]; });
         tutupLihat();
+        kjCtx = Object.assign({}, kjCtx, {fokus: rec.anggotaId || ''});
         kjEdit = rec; selectedMemberForExam = m; pemMode = rec.jenis === 'khusus' ? 'khusus' : 'reguler';
         document.getElementById('form-pemeriksaan-title').textContent = 'Edit Hasil ' + kjTglIndo(rec.tgl) + ': ' + rec.nama;
         document.getElementById('form-pemeriksaan-kategori-badge').textContent = rec.kategori || '';
@@ -6979,7 +7021,7 @@ const GPQR = (function () {
     closeModalPemeriksaan = function () {
         const sedangEdit = kjEdit, ctx = kjCtx; kjEdit = null;
         _cm.apply(this, arguments);
-        if (sedangEdit && ctx) setTimeout(() => lihat(ctx.kk), 0);
+        if (sedangEdit && ctx) setTimeout(() => lihat(ctx.kk, ctx.fokus), 0);
     };
     const _om = openModalPemeriksaan;
     openModalPemeriksaan = function () { kjEdit = null; kjCtx = null; return _om.apply(this, arguments); };
@@ -6988,6 +7030,60 @@ const GPQR = (function () {
     try { const el = document.getElementById('filter-absen-date'); if (el && el.value && el.value !== todayStr) renderTabelAbsenHariIni(); } catch (e) {}
 })();
 /* GP-HASIL-PEMERIKSAAN:END */
+</script>
+<script id="gp-cari-nama">
+/* GP-CARI-NAMA:BEGIN (7 Des 2026)
+   Input Pemeriksaan > Cari Data Sasaran: cari lewat NAMA anggota mana pun. Hasilnya SATU kartu keluarga (bukan satu orang),
+   sehingga ayah/ibu/anak ditemukan lewat nama masing-masing. Satu keluarga cocok -> langsung dibuka dan anggota yang dicari disorot. */
+(function () {
+    'use strict';
+    let sorot = '';
+    const nq = t => String(t || '').toLowerCase().replace(/\s+/g, ' ').trim();
+    const cocokNama = (nama, tokens) => { const n = nq(nama); return tokens.every(t => n.includes(t)); };
+    function hasilKeluarga(q) {
+        const tokens = nq(q).split(' ').filter(Boolean), out = [];
+        Object.keys(familyDataMock).forEach(kk => {
+            const f = familyDataMock[kk], ang = Array.isArray(f.anggota) ? f.anggota : [];
+            const cocok = ang.filter(m => cocokNama(m.nama, tokens)), kepala = cocokNama(f.kepalaKeluarga, tokens);
+            if (cocok.length || kepala) out.push({kk, f, ang, cocok});
+        });
+        return out.sort((a, b) => String(a.f.kepalaKeluarga).localeCompare(String(b.f.kepalaKeluarga)));
+    }
+    function buka(kk, mid) {
+        sorot = mid || '';
+        const box = document.getElementById('pem-nama-hasil'); if (box) box.innerHTML = '';
+        cariPesertaPemeriksaan(kk);
+    }
+    function cariNama() {
+        const inp = document.getElementById('input-pemeriksaan-nama'), box = document.getElementById('pem-nama-hasil');
+        const q = clt(inp ? inp.value : '', 60);
+        if (nq(q).length < 2) { showToast('Ketik minimal 2 huruf nama.', 'warning'); return; }
+        const r = hasilKeluarga(q);
+        if (!r.length) { box.innerHTML = '<p class="text-center text-[11px] italic text-earth-brown py-3">Tidak ada sasaran dengan nama itu. Periksa ejaan atau gunakan kode kartu.</p>'; return; }
+        if (r.length === 1) { buka(r[0].kk, r[0].cocok[0] && r[0].cocok[0].id); return; }
+        box.innerHTML = `<p class="text-[11px] font-extrabold text-deep-green">${r.length} kartu keluarga cocok. Pilih yang sesuai (cek kepala keluarga dan dusun):</p>` + r.map(({kk, f, ang, cocok}) => {
+            const absen = todayAttendanceList.some(a => a.barcode === kk && a.tanggal === todayStr);
+            const chips = ang.map(m => `<span class="px-1.5 py-0.5 rounded-md border text-[10px] ${cocok.includes(m) ? 'bg-soft-yellow border-sun-yellow font-extrabold text-deep-green' : 'bg-soft-green/70 border-olive-green/25 text-earth-brown'}">${esc(m.nama)}${m.hubungan ? ' (' + esc(m.hubungan) + ')' : ''}</span>`).join('');
+            return `<button type="button" data-kk="${esc(kk)}" data-m="${esc(cocok[0] ? cocok[0].id : '')}" class="pem-nama-pilih w-full text-left p-2.5 rounded-xl bg-white border border-olive-green/30 hover:border-olive-green hover:bg-soft-green/40 space-y-1 cursor-pointer">
+                <div class="flex flex-wrap items-center justify-between gap-1"><span class="font-extrabold text-deep-green text-xs">Keluarga ${esc(sapaan(f) + f.kepalaKeluarga)}</span>${absen ? '<span class="px-1.5 py-0.5 rounded-full bg-olive-green text-white text-[9px] font-black">Sudah absen hari ini</span>' : ''}</div>
+                <div class="text-[10px] text-earth-brown font-mono">Kartu ${esc(kk)} · ${esc(f.dusun)}</div><div class="flex flex-wrap gap-1">${chips}</div></button>`;
+        }).join('');
+    }
+    document.addEventListener('click', e => { const b = e.target.closest && e.target.closest('.pem-nama-pilih'); if (b) buka(b.dataset.kk, b.dataset.m); });
+    // anggota yang dicari disorot di kartu pemeriksaan (sekali)
+    const _rc = renderPemeriksaanCards;
+    renderPemeriksaanCards = function () {
+        _rc.apply(this, arguments);
+        if (!sorot) return;
+        const mid = sorot; sorot = '';
+        const g = document.getElementById('grid-cards-pemeriksaan'); if (!g) return;
+        const b = Array.from(g.querySelectorAll('[onclick*="openModalPemeriksaan("]')).find(x => (x.getAttribute('onclick') || '').indexOf("'" + mid + "'") >= 0);
+        const kartu = b && b.closest('.white-card');
+        if (kartu) { kartu.classList.add('ring-4', 'ring-sun-yellow'); try { kartu.scrollIntoView({behavior: 'smooth', block: 'center'}); } catch (e) {} setTimeout(() => kartu.classList.remove('ring-4', 'ring-sun-yellow'), 6000); }
+    };
+    window.cariNamaPemeriksaan = cariNama;
+})();
+/* GP-CARI-NAMA:END */
 </script>
 <script id="gp-ui">
 /* GP-UI:BEGIN */
