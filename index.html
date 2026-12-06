@@ -6757,10 +6757,17 @@ const GPQR = (function () {
             .sort((x, y) => String(y.waktu || '').localeCompare(String(x.waktu || '')))
             .map((r, i) => ({no: i + 1, tanggal: r.tgl, waktu: r.waktu || '', kkName: String(r.kkName || r.kk), barcode: String(r.kk), wilayah: String(r.wilayah || ''), status: r.status || 'Hadir', statusBadge: BADGE[rank(r.status)], posyandu: r.posyandu || '', isEdited: false}));
     }
+    const btnLihat = kk => `<button type="button" data-kk="${esc(kk)}" onclick="kjLihatHasil(this.dataset.kk)" class="px-3 py-1 bg-olive-green hover:bg-[#6a7c3b] text-white rounded-lg text-[10px] font-extrabold shadow-xs transition flex items-center justify-center space-x-1 mx-auto cursor-pointer"><i class="fa-solid fa-eye text-sun-yellow"></i><span>Lihat Hasil</span></button>`;
+    function tambahLihat() {   // hari ini: Input Pemeriksaan tetap, ditambah Lihat Hasil di bawahnya
+        document.querySelectorAll('#tbody-absen-today button[onclick^="bukaPemeriksaanByBarcode"]').forEach(b => {
+            const td = b.closest('td'), k = /'([^']*)'/.exec(b.getAttribute('onclick') || ''); if (!td || !k || td.querySelector('[onclick^="kjLihatHasil"]')) return;
+            td.insertAdjacentHTML('beforeend', '<div class="mt-1">' + btnLihat(k[1]) + '</div>');
+        });
+    }
     const _rt = renderTabelAbsenHariIni;
     renderTabelAbsenHariIni = function () {
         const el = document.getElementById('filter-absen-date'), tgl = (el && el.value) || todayStr;
-        if (tgl === todayStr) return _rt();
+        if (tgl === todayStr) { _rt(); tambahLihat(); return; }
         const hariIni = todayAttendanceList.slice();
         todayAttendanceList.splice(0, todayAttendanceList.length, ...riwayatAbsen(tgl));
         try { _rt(); } finally { todayAttendanceList.splice(0, todayAttendanceList.length, ...hariIni); }
@@ -6768,7 +6775,7 @@ const GPQR = (function () {
         document.querySelectorAll('#tbody-absen-today button[onclick^="bukaPemeriksaanByBarcode"]').forEach(b => {
             const td = b.closest('td'); if (!td) return;
             const k = /'([^']*)'/.exec(b.getAttribute('onclick') || '');
-            td.innerHTML = k ? `<button type="button" data-kk="${esc(k[1])}" data-tgl="${esc(tgl)}" onclick="kjLihatHasil(this.dataset.kk,this.dataset.tgl)" class="px-3 py-1 bg-olive-green hover:bg-[#6a7c3b] text-white rounded-lg text-[10px] font-extrabold shadow-xs transition flex items-center justify-center space-x-1 mx-auto cursor-pointer"><i class="fa-solid fa-eye text-sun-yellow"></i><span>Lihat Hasil</span></button>` : '-';
+            td.innerHTML = k ? btnLihat(k[1]) : '-';
         });
     };
     GPData.watch('kehadiran', () => { try { const el = document.getElementById('filter-absen-date'); if (el && el.value && el.value !== todayStr) renderTabelAbsenHariIni(); } catch (e) {} });
@@ -6802,9 +6809,9 @@ const GPQR = (function () {
 </script>
 <script id="gp-hasil-pemeriksaan">
 /* GP-HASIL-PEMERIKSAAN:BEGIN (6 Des 2026)
-   Tabel Absen, tanggal sebelum hari ini: tombol "Lihat Hasil" (hanya baca) -> dari sana tombol "Edit".
+   Tabel Absen: tombol "Lihat Hasil" (hanya baca) menampilkan PEMERIKSAAN TERAKHIR tiap anggota keluarga, apa pun tanggal baris yang diklik -> dari sana tombol "Edit".
    - Hasil dibaca dari riwayat 'kunjungan' (rutin DAN khusus), sama untuk akun Kader maupun Admin yang masuk di Web Kader.
-   - Edit menyimpan ke TANGGAL REKAMAN ITU (bukan hari ini). Rekaman diberi cap: editOleh, editAkun, editWaktu, editKe, alasanEdit.
+   - Edit menyimpan ke TANGGAL REKAMAN ITU (bukan tanggal baris tabel). Rekaman diberi cap: editOleh, editAkun, editWaktu, editKe, alasanEdit.
    - Server mencatat akun yang login + tanggal + jam di tab Sheet "Riwayat Edit Pemeriksaan" dan memperbarui tab "Hasil Pemeriksaan". */
 (function () {
     'use strict';
@@ -6839,7 +6846,7 @@ const GPQR = (function () {
             + '<div class="flex items-start justify-between gap-3 px-4 py-3 border-b border-olive-green/15 shrink-0"><div class="min-w-0"><p class="font-extrabold text-deep-green text-sm sm:text-base"><i class="fa-solid fa-eye text-olive-green mr-1.5"></i>Hasil Pemeriksaan</p><p id="kj-hasil-sub" class="text-[11px] text-earth-brown font-bold truncate"></p></div>'
             + '<button type="button" id="kj-hasil-x" class="text-earth-brown hover:text-deep-green text-lg cursor-pointer" aria-label="Tutup"><i class="fa-solid fa-xmark"></i></button></div>'
             + '<div id="kj-hasil-isi" class="flex-1 overflow-y-auto p-3 sm:p-4 space-y-3 text-xs"></div>'
-            + '<div class="px-4 py-2.5 border-t border-olive-green/15 text-[10px] text-earth-brown font-medium shrink-0"><i class="fa-solid fa-circle-info mr-1"></i>Lihat hanya membaca. Tombol Edit mencatat nama akun, tanggal, dan jam perubahan.</div></div>';
+            + '<div class="px-4 py-2.5 border-t border-olive-green/15 text-[10px] text-earth-brown font-medium shrink-0"><i class="fa-solid fa-circle-info mr-1"></i>Menampilkan pemeriksaan terakhir tiap anggota. Bila ada yang keliru, tekan Edit; nama akun, tanggal, dan jam perubahan tercatat.</div></div>';
         document.body.appendChild(el);
         el.addEventListener('click', e => {
             if (e.target === el || e.target.closest('#kj-hasil-x')) { tutupLihat(); return; }
@@ -6856,14 +6863,14 @@ const GPQR = (function () {
         Object.keys(h).forEach(k => { if (k === '_skip' || known.has(k)) return; const x = h[k]; if (x !== '' && x != null && x !== '-' && !(Array.isArray(x) && !x.length)) items.push([k, {t: Array.isArray(x) ? x.join(', ') : String(x)}]); });
         let fl = []; try { fl = pemFlags(rec.kategori, h).map(x => x[1]); } catch (e) {}
         const khusus = rec.jenis === 'khusus', hariIni = rec.tgl === todayStr;
+        const tglInfo = `<span class="px-2 py-0.5 rounded-full text-[10px] font-black bg-deep-green text-white"><i class="fa-regular fa-calendar mr-1"></i>${hariIni ? 'Hari ini' : esc(kjTglIndo(rec.tgl))}</span>`;
         const st = rec.st === 'diubah' ? 'Selesai (diperbarui)' : rec.st === 'selesai' ? 'Selesai' : 'Tercatat';
         const grid = items.length ? items.map(([l, v]) => `<div class="bg-white rounded-lg border border-olive-green/15 px-2.5 py-1.5"><div class="text-[10px] text-earth-brown font-bold">${esc(l)}</div><div class="${v.skip ? 'italic text-earth-brown' : 'text-deep-green'} font-extrabold break-words">${esc(v.t)}</div></div>`).join('')
             : '<p class="col-span-full text-earth-brown italic">Tidak ada nilai ukur yang terisi.</p>';
         const edit = rec.editKe ? `<div class="text-[10px] text-amber-800 font-bold bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5"><i class="fa-solid fa-pen-to-square mr-1"></i>Diedit ${esc(rec.editKe)}x. Terakhir oleh ${esc(rec.editOleh || rec.editAkun || '-')}${rec.editWaktu ? ', ' + esc(fmtWaktu(rec.editWaktu)) : ''}${rec.alasanEdit ? '. Alasan: ' + esc(rec.alasanEdit) : ''}</div>` : '';
-        const tombol = hariIni ? '<p class="text-[10px] text-earth-brown italic">Hasil hari ini diubah lewat menu Input Pemeriksaan.</p>'
-            : `<button type="button" data-kj-edit="${esc(rec.id)}" class="px-3 py-1.5 bg-sun-yellow/90 hover:bg-sun-yellow text-deep-green rounded-lg text-[11px] font-extrabold cursor-pointer shadow-xs"><i class="fa-solid fa-pen-to-square mr-1"></i>Edit hasil ini</button>`;
+        const tombol = `<button type="button" data-kj-edit="${esc(rec.id)}" class="px-3 py-1.5 bg-sun-yellow/90 hover:bg-sun-yellow text-deep-green rounded-lg text-[11px] font-extrabold cursor-pointer shadow-xs"><i class="fa-solid fa-pen-to-square mr-1"></i>Edit hasil ini</button>`;
         return `<div class="rounded-xl border border-olive-green/25 bg-soft-green/40 p-3 space-y-2">
-            <div class="flex flex-wrap items-center gap-1.5"><span class="font-extrabold text-deep-green text-sm">${esc(rec.nama)}</span>
+            <div class="flex flex-wrap items-center gap-1.5">${tglInfo}<span class="font-extrabold text-deep-green text-sm">${esc(rec.nama)}</span>
                 <span class="px-2 py-0.5 rounded-full text-[10px] font-black bg-soft-green text-deep-green border border-olive-green/30">${esc(rec.kategori || '')}</span>
                 <span class="px-2 py-0.5 rounded-full text-[10px] font-black ${khusus ? 'bg-soft-yellow text-earth-brown border border-sun-yellow/50' : 'bg-white text-deep-green border border-olive-green/30'}">${khusus ? 'Khusus: ' + esc(rec.acara || 'Sesi khusus') : 'Rutin'}</span>
                 <span class="text-[10px] text-earth-brown font-bold">${esc(st)}</span></div>
@@ -6875,14 +6882,21 @@ const GPQR = (function () {
             <div class="pt-1">${tombol}</div></div>`;
     }
 
-    function lihat(kk, tgl) {
-        kjCtx = {kk, tgl};
-        const L = kjList().filter(r => r && r.kk === kk && r.tgl === tgl)
-            .sort((a, b) => (a.jenis === b.jenis ? 0 : a.jenis === 'rutin' ? -1 : 1) || String(a.nama).localeCompare(String(b.nama)));
-        const el = jendela();
-        document.getElementById('kj-hasil-sub').textContent = namaKK(kk) + ' · Kartu ' + kk + ' · ' + kjTglIndo(tgl);
+    // pemeriksaan TERAKHIR tiap anggota keluarga (per jenis: rutin / khusus), dari tanggal berapa pun
+    function terakhir(kk) {
+        const peta = new Map();
+        kjList().filter(r => r && r.kk === kk).forEach(r => {
+            const key = (r.aid ? 'a:' + r.aid : 'n:' + kjNama(r.nama)) + '|' + (r.jenis === 'khusus' ? 'k' : 'r'), cur = peta.get(key);
+            if (!cur || String(r.tgl) + String(r.waktu || '') > String(cur.tgl) + String(cur.waktu || '')) peta.set(key, r);
+        });
+        return Array.from(peta.values()).sort((a, b) => (a.jenis === b.jenis ? 0 : a.jenis === 'rutin' ? -1 : 1) || String(a.nama).localeCompare(String(b.nama)));
+    }
+    function lihat(kk) {
+        kjCtx = {kk};
+        const L = terakhir(kk), el = jendela();
+        document.getElementById('kj-hasil-sub').textContent = namaKK(kk) + ' · Kartu ' + kk + ' · pemeriksaan terakhir tiap anggota';
         document.getElementById('kj-hasil-isi').innerHTML = L.length ? L.map(kartu).join('')
-            : '<div class="p-6 text-center text-earth-brown"><i class="fa-regular fa-folder-open text-2xl mb-2 block"></i><p class="font-bold">Belum ada hasil pemeriksaan tercatat untuk keluarga ini pada tanggal ini.</p><p class="text-[11px] mt-1">Keluarga hadir, tetapi pemeriksaan belum diinput, atau datanya belum sampai ke perangkat ini. Coba "Sinkronkan sekarang" pada pil di kiri bawah.</p></div>';
+            : '<div class="p-6 text-center text-earth-brown"><i class="fa-regular fa-folder-open text-2xl mb-2 block"></i><p class="font-bold">Belum ada hasil pemeriksaan tercatat untuk keluarga ini.</p><p class="text-[11px] mt-1">Pemeriksaan belum pernah diinput, atau datanya belum sampai ke perangkat ini. Coba "Sinkronkan sekarang" pada pil di kiri bawah.</p></div>';
         el.classList.remove('hidden');
     }
 
@@ -6890,7 +6904,6 @@ const GPQR = (function () {
     function bukaEdit(id) {
         const rec = kjList().find(r => r && r.id === id);
         if (!rec) { showToast('Rekaman tidak ditemukan. Sinkronkan lalu coba lagi.', 'error'); return; }
-        if (rec.tgl === todayStr) { showToast('Hasil hari ini diubah lewat menu Input Pemeriksaan.', 'info'); return; }
         const m = pseudo(rec), fields = pemFields(rec.kategori), h = Object.assign({}, rec.hasil || {}), sks = h._skip || {}, cls = 'w-full p-2.5 bg-white rounded-xl border border-olive-green/20 text-deep-green';
         Object.keys(h).forEach(k => { if (h[k] === '-') delete h[k]; });
         tutupLihat();
@@ -6941,12 +6954,20 @@ const GPQR = (function () {
             editWaktu: (window.GPServer ? GPServer.waktuIso() : new Date().toISOString()), editKe: (+rec.editKe || 0) + 1, alasanEdit: alasan
         });
         kjUpsert(upd);
+        const hariIni = rec.tgl === todayStr, anggota = hariIni ? milikAnggota(rec) : null;
+        if (anggota) {   // rekaman hari ini: formulir Input Pemeriksaan membaca status anggota, jadi ikut disamakan
+            const ST = pemStore(anggota, rec.jenis === 'khusus');
+            ST.hasil = vn; ST.catatanInput = cat; ST.detail = detail; ST.flags = fl.map(x => x[1]); ST.st = 'diubah'; ST.tglPem = todayStr;
+            ST.catatan = cat || (fl.length ? fl.map(x => x[1]).join('. ') + '. Disarankan konsultasi lanjutan.' : 'Kondisi baik, lanjutkan pemantauan rutin.');
+            if (rec.jenis !== 'khusus') { anggota.detailTerakhir = detail; anggota.sudahPemeriksaan = true; }
+        }
         // temuan perlu perhatian pada tanggal itu ikut diperbarui
         const khusus = rec.jenis === 'khusus';
         for (let i = rekamKasusKhususMock.length - 1; i >= 0; i--) { const x = rekamKasusKhususMock[i]; if (x.autoPem && (!x.kk || x.kk === rec.kk) && x.nama === rec.nama && x.kategori === rec.kategori && !!x.khusus === khusus && x.tglISO === rec.tgl) rekamKasusKhususMock.splice(i, 1); }
-        if (fl.length) rekamKasusKhususMock.unshift({id: Date.now(), bulanTahun: rec.tgl.slice(0, 7), tgl: kjTglIndo(rec.tgl), kk: rec.kk, posyandu: rec.posyandu, nama: rec.nama, kategori: rec.kategori, tglISO: rec.tgl, kasusKey: fl.map(x => x[0]).join(','), kasus: fl.map(x => x[1]).join(' & '), statusWeb: 'ON', khusus, autoPem: true});
+        if (fl.length) rekamKasusKhususMock.unshift({id: Date.now(), bulanTahun: rec.tgl.slice(0, 7), tgl: hariIni ? 'Hari ini' : kjTglIndo(rec.tgl), kk: rec.kk, posyandu: rec.posyandu, nama: rec.nama, kategori: rec.kategori, tglISO: rec.tgl, kasusKey: fl.map(x => x[0]).join(','), kasus: fl.map(x => x[1]).join(' & '), statusWeb: 'ON', khusus, autoPem: true});
         try { dbPersist(); } catch (x) { console.error(x); }
         try { if (typeof renderRekapKhusus === 'function') renderRekapKhusus(); } catch (x) {}
+        if (anggota) { try { renderPemeriksaanCards(); renderTabelAbsenHariIni(); } catch (x) {} }
         closeModalPemeriksaan();   // kembali ke jendela Lihat Hasil dengan data terbaru
         showToast(`Hasil ${rec.nama} tanggal ${kjTglIndo(rec.tgl)} diperbarui${a ? ' atas nama ' + (a.nama || a.id) : ''}.${fl.length ? ' Ada ' + fl.length + ' temuan perlu perhatian.' : ''}`, 'success');
     }
@@ -6958,7 +6979,7 @@ const GPQR = (function () {
     closeModalPemeriksaan = function () {
         const sedangEdit = kjEdit, ctx = kjCtx; kjEdit = null;
         _cm.apply(this, arguments);
-        if (sedangEdit && ctx) setTimeout(() => lihat(ctx.kk, ctx.tgl), 0);
+        if (sedangEdit && ctx) setTimeout(() => lihat(ctx.kk), 0);
     };
     const _om = openModalPemeriksaan;
     openModalPemeriksaan = function () { kjEdit = null; kjCtx = null; return _om.apply(this, arguments); };
